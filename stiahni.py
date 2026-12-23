@@ -254,7 +254,7 @@ class OmdbKoniec(Exception):
 
 
 def omdb(kluc_api, nazov, rok):
-    """[hodnotenie, imdb id] pre film; None, ak sa nenašiel s istotou."""
+    """[hodnotenie, imdb id, počet hlasov] pre film; None, ak sa nenašiel s istotou."""
     for y in (rok, None):                 # rok sa môže medzi zdrojmi o jeden líšiť
         q = {"apikey": kluc_api, "t": nazov, "type": "movie", **({"y": y} if y else {})}
         try:
@@ -277,7 +277,8 @@ def omdb(kluc_api, nazov, rok):
         if not m or abs(int(m[0]) - rok) > 1 or (not y and norm(d["Title"]) != norm(nazov)):
             continue
         h = d.get("imdbRating", "N/A")
-        return [float(h) if h != "N/A" else 0, d.get("imdbID", "")]
+        return [float(h) if h != "N/A" else 0, d.get("imdbID", ""),
+                int(re.sub(r"\D", "", d.get("imdbVotes", "")) or 0)]
     return None
 
 
@@ -304,7 +305,7 @@ def hodnotenia(filmy, odkazy, dnes, max_stranok=350, max_omdb=450):
     if not kluc_api:
         return "bez kľúča"
     stare = str(dnes - timedelta(days=30))
-    cakaju = [f for f in (filmy[o] for o in poradie) if f.get("r") and f.get("k", "") < stare]
+    cakaju = [f for f in (filmy[o] for o in poradie) if f.get("r") and (f.get("k", "") < stare or f.get("h") and "v" not in f)]
     n = 0
     for f in cakaju[:max_omdb]:
         try:
@@ -317,7 +318,7 @@ def hodnotenia(filmy, odkazy, dnes, max_stranok=350, max_omdb=450):
                 return f"chyba: {type(e).__name__}"
             continue
         f["k"] = str(dnes)
-        f["h"], f["id"] = v or [0, ""]
+        f["h"], f["id"], f["v"] = v or [0, "", 0]
         n += 1
         time.sleep(0.1)
     return f"ok, overených {n}, čaká {len(cakaju) - n}"
@@ -423,7 +424,7 @@ def main(kam):
         podla_nazvu[f["n"]].add(odkaz)
 
     def dopln_film(st, x):
-        """Pridá na koniec záznamu [hodnotenie, imdb id, rok]."""
+        """Pridá na koniec záznamu [hodnotenie, imdb id, rok, počet hlasov]; -1 = počet nepoznáme."""
         if not x[3]:
             return x[:5]
         n, odkaz = norm(x[2]), None
@@ -439,7 +440,7 @@ def main(kam):
         f = filmy.get(odkaz, {})
         if not f.get("r"):
             return x
-        return [*x[:4], x[4] if len(x) > 4 else "", [f.get("h", 0), f.get("id", ""), f["r"]]]
+        return [*x[:4], x[4] if len(x) > 4 else "", [f.get("h", 0), f.get("id", ""), f["r"], f.get("v", -1)]]
 
     pocet = 0
     for d in dni:

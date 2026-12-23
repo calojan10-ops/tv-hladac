@@ -91,3 +91,8 @@ footer a { color:inherit; }
 footer p { margin:4px 0; }
 #detail-film { color:#f5c518; font-weight:600; }
 #detail a { flex:1; display:flex; align-items:center; justify-content:center; min-height:44px; border:1px solid var(--ciara); border-radius:12px; color:var(--text); text-decoration:none; }
+#volby-hodn { margin-top:4px; }
+#volby-hodn span { color:#f5c518; font-size:18px; padding-left:6px; }
+.tip { display:flex; gap:14px; }
+.tip div { min-width:0; }
+.znamka { flex:none; align-self:flex-start; width:50px; padding:9px 0; border-radius:10px; background:#f5c518; color:#17140a; font-size:19px; line-height:1.2; text-align:center; font-variant-numeric:tabular-nums; }
