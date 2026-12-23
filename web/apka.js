@@ -24,6 +24,7 @@ function el(tag, trieda, text) {
   if (text != null) e.textContent = text;
   return e;
 }
+const hviezda = r => r.hodn ? `★ ${r.hodn.toFixed(1).replace('.', ',')}` : '';
 const casy = r => `${fCas.format(r.od)} – ${fCas.format(r.do)}`;
 // Televízny deň trvá od 5:00 do 5:00, aby nočné filmy patrili k večeru.
 const tvDen = ms => fIso.format(ms - 5 * HOD);
@@ -39,12 +40,20 @@ function kedy(iso, dnes) {
 }
 const menoDna = ms => `${kedy(fIso.format(ms), fIso.format(Date.now()))} · ${fDen.format(ms)}`;
 
+function klikaci(e, r) {
+  e.tabIndex = 0; e.setAttribute('role', 'button');
+  e.onclick = () => ukazDetail(r);
+  e.onkeydown = k => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); ukazDetail(r); } };
+  return e;
+}
+
 /* ---------- Hľadanie ---------- */
 function polozkaHladania(r, teraz) {
-  const a = el('article');
+  const a = klikaci(el('article'), r);
   a.append(el('h3', '', r.nazov));
   const kde = el('p', 'kde', stanice[r.st].meno + ' ');
   kde.append(el('span', '', casy(r)));
+  if (r.hodn) kde.append(' ', el('b', 'hodn', hviezda(r)));
   if (r.od <= teraz && r.do > teraz) kde.append(' ', el('b', 'znacka', 'práve beží'));
   a.append(kde);
   if (r.popis) a.append(el('p', 'popis', r.popis));
@@ -112,12 +121,13 @@ function vykresliTeraz(ciel) {
   }
 }
 
-function riadokProgramu(r, teraz) {
-  const e = el('div', 'polozka' + (r.do <= teraz ? ' bolo' : r.od <= teraz ? ' bezi' : ''));
+function riadokProgramu(r, teraz, sPopisom = true) {
+  const e = klikaci(el('div', 'polozka' + (r.do <= teraz ? ' bolo' : r.od <= teraz ? ' bezi' : '')), r);
   const t = el('div');
   t.append(el('b', '', r.nazov));
   if (r.film) t.append(el('span', 'film', 'film'));
-  if (r.popis) t.append(el('p', 'popis', r.popis));
+  if (r.hodn) t.append(el('b', 'hodn', hviezda(r)));
+  if (r.popis && sPopisom) t.append(el('p', 'popis', r.popis));
   e.append(el('time', '', fCas.format(r.od)), t);
   return e;
 }
@@ -127,7 +137,7 @@ function vykresliVecer(ciel) {
   for (const k of mojePoradie()) {
     const p = (podlaStanice[k] ?? []).filter(r => tvDen(r.od) === den && (h => h >= '19:50' && h < '23:30')(fHod.format(r.od)));
     if (!p.length) continue;
-    ciel.append(el('h2', '', stanice[k].meno), ...p.map(r => riadokProgramu({...r, popis: ''}, teraz)));
+    ciel.append(el('h2', '', stanice[k].meno), ...p.map(r => riadokProgramu(r, teraz, false)));
   }
   if (!ciel.childElementCount) ciel.append(el('p', 'prazdne', nacitane ? 'Na tento večer nie je na tvojich staniciach program.' : 'Načítavam program…'));
 }
@@ -150,6 +160,11 @@ function ukazDetail(r) {
   $('detail-nazov').textContent = r.nazov;
   $('detail-kde').textContent = `${stanice[r.st].meno} · ${menoDna(r.od)} · ${casy(r)}`;
   $('detail-popis').textContent = r.popis ?? '';
+  $('detail-film').textContent = [r.hodn && `${hviezda(r)} IMDb`, r.rok].filter(Boolean).join(' · ');
+  $('detail-odkazy').hidden = !r.film;
+  const q = encodeURIComponent(r.nazov);
+  $('detail-csfd').href = `https://www.csfd.cz/hledat/?q=${q}`;
+  $('detail-imdb').href = r.imdb ? `https://www.imdb.com/title/${r.imdb}/` : `https://www.imdb.com/find/?s=tt&q=${q}`;
   $('detail-den').textContent = `Celý deň: ${stanice[r.st].meno}`;
   $('detail-den').onclick = () => { $('detail').close(); otvorStanicu(r.st, tvDen(r.od)); };
   $('detail').showModal();
@@ -187,7 +202,7 @@ function vykresliOs(ciel) {
       blok.style.left = `${STLPEC + x(a)}px`; blok.style.width = `${Math.max(2, x(b) - x(a) - 3)}px`;
       if (bezi) blok.style.setProperty('--preslo', `${x(teraz) - x(a)}px`);
       const t = el('span', 'os-text');
-      t.append(el('b', '', r.nazov), el('small', '', casy(r)));
+      t.append(el('b', '', r.nazov), el('small', '', casy(r) + (r.hodn ? ` · ${hviezda(r)}` : '')));
       blok.append(t);
       blok.onclick = () => ukazDetail(r);
       riadok.append(blok);
@@ -283,8 +298,8 @@ async function nacitajDni(zoznam) {
   const chyby = await Promise.all(zoznam.map(async d => {
     try {
       for (const [st, {p}] of Object.entries(await json(`data/${d}.json`))) if (stanice[st])
-        for (const [od, trv, nazov, film, popis] of p)
-          relacie.push({st, od: od * 6e4, do: (od + trv) * 6e4, nazov, film, hladaj: bezDia(nazov),
+        for (const [od, trv, nazov, film, popis, [hodn, imdb, rok] = []] of p)
+          relacie.push({st, od: od * 6e4, do: (od + trv) * 6e4, nazov, film, hodn, imdb, rok, hladaj: bezDia(nazov),
             popis: popis?.length >= 218 ? popis.replace(/\s+\S*$/, '…') : popis});
       return 0;
     } catch { return 1; }

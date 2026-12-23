@@ -13,7 +13,7 @@ concurrency:
 jobs:
   program:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Obnov doterajšie dáta
@@ -25,6 +25,8 @@ jobs:
             git archive FETCH_HEAD data | tar x -C von
           fi
       - name: Stiahni program
+        env:
+          OMDB_KEY: ${{ secrets.OMDB_KEY }}
         run: python3 stiahni.py von
       - name: Zverejni
         run: |

@@ -6,6 +6,7 @@ V priečinku môžu byť dáta z minula: dni, ktoré už zdroj nedáva, sa z nic
 """
 import html
 import json
+import os
 import re
 import sys
 import time
@@ -25,8 +26,9 @@ DOPREDU = 7                   # a koľko dopredu (viac Centrum.cz nedá)
 UA = "Mozilla/5.0 (compatible; tv-hladac)"
 
 # Vyššie číslo = lepší zdroj, ak majú na daný deň rovnako úplný program.
+# Blesk na rozdiel od tv-program.sk uvádza pri seriáloch aj sériu.
 # Centrum.cz je posledné: nezachytáva zmeny programu na poslednú chvíľu.
-PRIORITA = {"tvsk": 4, "blesk": 3, "satelitnatv": 2, "centrum": 1}
+PRIORITA = {"blesk": 4, "tvsk": 3, "satelitnatv": 2, "centrum": 1}
 VERZIA = 2                    # zvýš, keď treba všetky dni stiahnuť nanovo
 
 # Rôzne mená tej istej stanice (po normalizácii) -> jedno meno.
@@ -63,6 +65,13 @@ TVSK = {   # stránka na tv-program.sk -> meno stanice
     "filmbox-emotion-filmbox-extra": "FilmBox+ Emotion",
     "filmbox-comedy-filmbox-family": "FilmBox+ Comedy",
     "filmbox-love-crime-filmbox-stars": "FilmBox+ Love&Crime", "barrandov-kino": "Kino Barrandov",
+    # Tieto máme aj odinakiaľ, tu ide o žánre a odkazy na filmy (originálny názov a rok).
+    "jednotka-stv1": "Jednotka", "dvojka-stv2": "Dvojka", "markiza": "Markíza", "doma": "Doma",
+    "joj": "JOJ", "joj-plus": "JOJ Plus", "amc": "AMC", "axn": "AXN", "axn-black": "AXN Black",
+    "axn-white": "AXN White", "cs-film": "CS Film", "film": "Film+", "barrandov": "TV Barrandov",
+    "barrandov-krimi": "Barrandov Krimi", "ct1": "ČT1", "ct2": "ČT2", "hbo": "HBO", "hbo-2": "HBO 2",
+    "hbo-3": "HBO 3", "cinemax": "Cinemax", "cinemax-2": "Cinemax 2", "nova-cinema": "Nova Cinema",
+    "prima-max": "Prima MAX",
 }
 
 FILM, INE = 1, 0
@@ -122,6 +131,7 @@ class Zber:
     def __init__(self):
         self.stanice = {}                 # kluc -> {"meno","skupina"}
         self.polozky = []                 # (zdroj, stanica, start, trvanie, nazov, film|None, popis)
+        self.odkazy = {}                  # (stanica, start) -> (názov, stránka filmu na tv-program.sk)
 
     def stanica(self, zdroj, meno, skupina=None, logo=None):
         if (zdroj, norm(meno)) in VYNECHAJ or (zdroj, kluc(meno)) in VYNECHAJ:
@@ -181,16 +191,18 @@ def blesk(z, dni):
 
 
 RE_TVSK = re.compile(r'data-prgid="\d+" data-start="(\d+)" data-end="(\d+)" data-genre="([^"]*)">'
-                     r'.*?programme-list__title[^>]*>(.*?)</a>', re.S)
+                     r'.*?<a href="([^"]*)" class="programme-list__title[^>]*>(.*?)</a>', re.S)
 
 
 def _tvsk(z, st, kus):
     n = 0
-    for a, b, zaner, nazov in RE_TVSK.findall(kus):
+    for a, b, zaner, odkaz, nazov in RE_TVSK.findall(kus):
         cast = re.search(r"<span[^>]*>\s*(\d+)\s*</span>", nazov)
         meno = cisti(re.sub(r"<span.*?</span>", "", nazov, flags=re.S)) + (f" ({cast[1]})" if cast else "")
         film = FILM if zaner == "Film" else (INE if zaner else None)
         z.pridaj("tvsk", st, int(a) // 60, (int(b) - int(a)) // 60, meno, film)
+        if film and "/film/" in odkaz and st:
+            z.odkazy[(st, int(a) // 60)] = (norm(meno), odkaz)
         n += 1
     return n
 
@@ -226,6 +238,89 @@ def satelitnatv(z, dni):
         time.sleep(0.5)
     if not n:
         raise RuntimeError("stránka sa načítala, ale nenašiel sa v nej žiadny program (zmenila sa?)")
+
+
+def stranka_filmu(odkaz):
+    """Originálny názov a rok zo stránky filmu na tv-program.sk."""
+    t = re.sub(r"(?s)<(script|style).*?</\1>", "", http(f"https://tv-program.sk{odkaz}"))
+    t = cisti(t)
+    o = re.search(r"Pôvodný názov: (.{1,120}?) (?:Hrajú|Réžia|Rok výroby|Dĺžka):", t)
+    r = re.search(r"Rok výroby: (\d{4})", t) or re.search(r"-((?:19|20)\d\d)/$", odkaz)
+    return (o[1] if o else ""), (int(r[1]) if r else 0)
+
+
+class OmdbKoniec(Exception):
+    """Vyčerpaný denný limit alebo neplatný kľúč."""
+
+
+def omdb(kluc_api, nazov, rok):
+    """[hodnotenie, imdb id] pre film; None, ak sa nenašiel s istotou."""
+    for y in (rok, None):                 # rok sa môže medzi zdrojmi o jeden líšiť
+        q = {"apikey": kluc_api, "t": nazov, "type": "movie", **({"y": y} if y else {})}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(
+                    "https://www.omdbapi.com/?" + urllib.parse.urlencode(q), headers={"User-Agent": UA}), timeout=20) as r:
+                d = json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                try:
+                    sprava = json.loads(e.read()).get("Error", "")
+                except ValueError:
+                    sprava = ""
+                raise OmdbKoniec(sprava or f"HTTP {e.code}") from None
+            raise
+        if d.get("Response") != "True":
+            if "limit" in d.get("Error", "").lower():
+                raise OmdbKoniec(d["Error"])
+            continue
+        m = re.match(r"\d{4}", d.get("Year", ""))
+        if not m or abs(int(m[0]) - rok) > 1 or (not y and norm(d["Title"]) != norm(nazov)):
+            continue
+        h = d.get("imdbRating", "N/A")
+        return [float(h) if h != "N/A" else 0, d.get("imdbID", "")]
+    return None
+
+
+def hodnotenia(filmy, odkazy, dnes, max_stranok=350, max_omdb=450):
+    """Doplní do filmy {odkaz: {n, o, r, h, id, t}}; zvyšok nad limit počká na ďalší beh."""
+    for nazov, odkaz in odkazy.values():
+        filmy.setdefault(odkaz, {"n": nazov})["t"] = str(dnes)
+    for o in [o for o, f in filmy.items() if f["t"] < str(dnes - timedelta(days=60))]:
+        del filmy[o]
+    chyby, teraz, blizko = 0, time.time() / 60, {}
+    for (_, start), (_, o) in odkazy.items():               # najprv filmy, ktoré idú najbližšie k dnešku
+        blizko[o] = min(blizko.get(o, 1e9), abs(start - teraz))
+    poradie = sorted(filmy, key=lambda o: blizko.get(o, 1e9))
+    for odkaz in [o for o in poradie if "r" not in filmy[o]][:max_stranok]:
+        try:
+            filmy[odkaz]["o"], filmy[odkaz]["r"] = stranka_filmu(odkaz)
+        except Exception:
+            chyby += 1
+            if chyby >= 5:
+                break
+        time.sleep(0.2)
+    # Kľúč môže byť omylom uložený aj ako celý odkaz z mailu.
+    kluc_api = os.environ.get("OMDB_KEY", "").strip().split("apikey=")[-1].split("&")[0].strip()
+    if not kluc_api:
+        return "bez kľúča"
+    stare = str(dnes - timedelta(days=30))
+    cakaju = [f for f in (filmy[o] for o in poradie) if f.get("r") and f.get("k", "") < stare]
+    n = 0
+    for f in cakaju[:max_omdb]:
+        try:
+            v = omdb(kluc_api, f["o"] or f.get("m") or f["n"], f["r"])
+        except OmdbKoniec as e:
+            return f"OMDb: {e}"[:100]
+        except Exception as e:
+            chyby += 1
+            if chyby >= 10:
+                return f"chyba: {type(e).__name__}"
+            continue
+        f["k"] = str(dnes)
+        f["h"], f["id"] = v or [0, ""]
+        n += 1
+        time.sleep(0.1)
+    return f"ok, overených {n}, čaká {len(cakaju) - n}"
 
 
 def den(minuta):
@@ -274,6 +369,7 @@ def main(kam):
             if v.get("logo"):
                 s["logo"] = v["logo"]
         z.polozky += cast.polozky
+        z.odkazy.update(cast.odkazy)
         print(f"{meno}: {sprava}, položiek {len(cast.polozky)}", flush=True)
     if not z.polozky:
         sys.exit("Nestiahlo sa nič, staré dáta ostávajú bez zmeny.")
@@ -294,9 +390,11 @@ def main(kam):
         if film is not None:
             hlasy[norm(nazov)].add(film)
 
-    def je_film(st, trv, nazov, film):
+    def je_film(st, start, trv, nazov, film):
         if film is not None:
             return film
+        if z.odkazy.get((st, start), ("",))[0] == norm(nazov):
+            return FILM
         h = hlasy.get(norm(nazov))
         if h and len(h) == 1:
             return next(iter(h))
@@ -306,10 +404,42 @@ def main(kam):
 
     nove = defaultdict(lambda: defaultdict(dict))   # (deň, stanica) -> zdroj -> start -> záznam
     for zdroj, st, start, trv, nazov, film, popis in z.polozky:
-        f = je_film(st, trv, nazov, film)
+        f = je_film(st, start, trv, nazov, film)
         popis = popis or popisy.get(norm(nazov), "")
         zaz = [start, trv, nazov, f] + ([popis] if popis and f else [])
         nove[(den(start), st)][zdroj][start] = zaz
+
+    subor = data / "filmy.json"
+    filmy = json.loads(subor.read_text("utf-8")) if subor.exists() else {}
+    for zdroj, st, start, _, nazov, film, _ in z.polozky:      # názov s diakritikou pre OMDb
+        if zdroj == "tvsk" and (st, start) in z.odkazy:
+            filmy.setdefault(z.odkazy[(st, start)][1], {"n": norm(nazov)})["m"] = nazov
+    stav_hodnoteni = hodnotenia(filmy, z.odkazy, dnes)
+    subor.write_text(json.dumps(filmy, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    print(f"hodnotenia: {stav_hodnoteni}; filmov {len(filmy)}, s rokom {sum(bool(f.get('r')) for f in filmy.values())}, "
+          f"s hodnotením {sum(bool(f.get('h')) for f in filmy.values())}")
+    podla_nazvu = defaultdict(set)
+    for odkaz, f in filmy.items():
+        podla_nazvu[f["n"]].add(odkaz)
+
+    def dopln_film(st, x):
+        """Pridá na koniec záznamu [hodnotenie, imdb id, rok]."""
+        if not x[3]:
+            return x[:5]
+        n, odkaz = norm(x[2]), None
+        for posun in (0, -5, 5, -10, 10):
+            o = z.odkazy.get((st, x[0] + posun))
+            if o and o[0] == n:
+                odkaz = o[1]
+                break
+        if not odkaz:                     # podľa názvu len vtedy, ak je to určite jeden film
+            mozne = sorted(podla_nazvu.get(n, ()), key=lambda o: -filmy[o].get("h", 0))
+            if len({filmy[o].get("r") for o in mozne}) == 1:
+                odkaz = mozne[0]
+        f = filmy.get(odkaz, {})
+        if not f.get("r"):
+            return x
+        return [*x[:4], x[4] if len(x) > 4 else "", [f.get("h", 0), f.get("id", ""), f["r"]]]
 
     pocet = 0
     for d in dni:
@@ -325,10 +455,10 @@ def main(kam):
             if kand:      # najúplnejší deň (po 3 h), potom lepší zdroj, potom čerstvejšie dáta
                 zdroj, _, p = max(kand, key=lambda k: (min(sum(x[1] for x in k[2]), 1440) // 180,
                                                        PRIORITA[k[0]], k[1]))
-                vysledok[st] = {"z": zdroj, "p": p}
+                vysledok[st] = {"z": zdroj, "p": [dopln_film(st, x) for x in p]}
                 pocet += len(p)
         (data / f"{d}.json").write_text(json.dumps(vysledok, ensure_ascii=False, separators=(",", ":")), "utf-8")
-    platne = {f"{d}.json" for d in dni} | {"index.json"}
+    platne = {f"{d}.json" for d in dni} | {"index.json", "filmy.json"}
     for f in data.glob("*.json"):
         if f.name not in platne:
             f.unlink()

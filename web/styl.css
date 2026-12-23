@@ -85,3 +85,9 @@ button:disabled { opacity:.35; }
 #detail::backdrop { background:#000a; }
 #detail .riadok { margin-top:18px; flex-wrap:wrap; }
 #detail .riadok button { flex:1; }
+.hodn { margin-left:6px; color:#f5c518; font-weight:600; white-space:nowrap; }
+article, .polozka { cursor:pointer; }
+footer a { color:inherit; }
+footer p { margin:4px 0; }
+#detail-film { color:#f5c518; font-weight:600; }
+#detail a { flex:1; display:flex; align-items:center; justify-content:center; min-height:44px; border:1px solid var(--ciara); border-radius:12px; color:var(--text); text-decoration:none; }
