@@ -7,7 +7,7 @@ self.addEventListener('fetch', e => {
   e.respondWith((async () => {
     const sklad = await caches.open(SKLAD);
     try {
-      const r = await fetch(e.request);
+      const r = await fetch(e.request, {cache: 'no-cache'});   // vždy over, či nie je novšia verzia
       if (r.ok) {
         await sklad.put(e.request, r.clone());
         if (e.request.url.endsWith('/data/index.json')) {

@@ -346,4 +346,4 @@ async function start() {
     (zle ? ' Časť staníc sa naposledy nepodarilo obnoviť.' : '') + (chyby ? ` Nenačítané dni: ${chyby}.` : '');
 }
 start();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'});
