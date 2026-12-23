@@ -10,6 +10,7 @@ import re
 import sys
 import time
 import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict
@@ -19,7 +20,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/Bratislava")
-DNI = 14                      # koľko dní dozadu držíme (plus dnešok)
+DNI = 14                      # koľko dní dozadu držíme
+DOPREDU = 7                   # a koľko dopredu (viac Centrum.cz nedá)
 UA = "Mozilla/5.0 (compatible; tv-hladac)"
 
 # Vyššie číslo = lepší zdroj, ak majú na daný deň rovnako úplný program.
@@ -139,7 +141,13 @@ def centrum(z, dni):
     ids = {k: z.stanica("centrum", v["name"], SKUPINY.get(v["category"])) for k, v in kanaly.items()}
     q = "&".join(f"channels%5B%5D={k}" for k, st in ids.items() if st)
     for d in dni:
-        for k, zoznam in json.loads(http(f"{zaklad}/broadcasting/{d}?{q}")).items():
+        try:
+            odpoved = http(f"{zaklad}/broadcasting/{d}?{q}")
+        except urllib.error.HTTPError as e:
+            if e.code == 400 and d == dni[-1]:      # posledný deň ešte nemusí byť zverejnený
+                continue
+            raise
+        for k, zoznam in json.loads(odpoved).items():
             for p in zoznam:
                 a = datetime.fromisoformat(p["start"].replace("Z", "+00:00"))
                 b = datetime.fromisoformat(p["stop"].replace("Z", "+00:00"))
@@ -199,7 +207,7 @@ def tvsk(z, dni):
 def satelitnatv(z, dni):
     st = z.stanica("satelitnatv", "FilmBox+ Festival", "Filmové")
     n = 0
-    for d in [x for x in dni if x >= dni[-1] - timedelta(days=3)]:
+    for d in [x for x in dni if x >= datetime.now(TZ).date() - timedelta(days=3)]:
         q = urllib.parse.urlencode({"mtvp_submitted": 1, "mtvp_date": d, "mtvp_slot": "all"})
         for tag in re.findall(r"<article[^>]*data-mtvp-program=[^>]*>",
                               http(f"https://www.satelitnatv.sk/tv-program/filmbox-festival/?{q}")):
@@ -223,7 +231,7 @@ def main(kam):
     data = Path(kam) / "data"
     data.mkdir(parents=True, exist_ok=True)
     dnes = datetime.now(TZ).date()
-    dni = [dnes - timedelta(days=i) for i in range(DNI, -1, -1)]
+    dni = [dnes - timedelta(days=i) for i in range(DNI, -DOPREDU - 1, -1)]
 
     stare = {}
     for d in dni:
@@ -297,7 +305,11 @@ def main(kam):
         for st in z.stanice:
             kand = [(zdroj, 1, sorted(p.values(), key=lambda x: x[0])) for zdroj, p in nove[(d, st)].items()]
             if st in stare.get(d, {}):
-                kand.append((stare[d][st]["z"], 0, stare[d][st]["p"]))
+                s = stare[d][st]
+                # Čerstvý program z toho istého zdroja nahrádza starý, ak nie je zjavne neúplný.
+                cerstve = next((p for zd, _, p in kand if zd == s["z"]), [])
+                if sum(x[1] for x in cerstve) < 0.8 * sum(x[1] for x in s["p"]):
+                    kand.append((s["z"], 0, s["p"]))
             if kand:      # najúplnejší deň (po 3 h), potom lepší zdroj, potom čerstvejšie dáta
                 zdroj, _, p = max(kand, key=lambda k: (min(sum(x[1] for x in k[2]), 1440) // 180,
                                                        PRIORITA[k[0]], k[1]))

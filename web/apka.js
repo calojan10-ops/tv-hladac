@@ -1,16 +1,21 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const TZ = 'Europe/Bratislava', NARAZ = 80;
+const TZ = 'Europe/Bratislava', NARAZ = 80, DEN = 864e5, HOD = 36e5;
 const fCas = new Intl.DateTimeFormat('sk', {timeZone: TZ, hour: '2-digit', minute: '2-digit'});
 const fDen = new Intl.DateTimeFormat('sk', {timeZone: TZ, weekday: 'long', day: 'numeric', month: 'numeric'});
 const fIso = new Intl.DateTimeFormat('en-CA', {timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit'});
+const fHod = new Intl.DateTimeFormat('en-GB', {timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
 const bezDia = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const pamat = {
   daj(k, inak) { try { return JSON.parse(localStorage.getItem(k)) ?? inak; } catch { return inak; } },
   uloz(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* súkromný režim */ } },
 };
+const SKUPINY = ['Slovenské', 'Filmové', 'České', 'Dokumentárne', 'Detské', 'Zahraničné', 'Ostatné', 'Športové', 'Spravodajské', 'Hudobné'];
+const PRVE = ['jednotka', 'dvojka', 'markiza', 'markizaklasik', 'dajto', 'tvdoma', 'joj', 'jojplus', 'jojkrimi', 'jojcinema'];
 
-let stanice = {}, relacie = [], moje = new Set(), lenFilmy = pamat.daj('lenFilmy', true), limit = NARAZ, chybaDni = 0;
+let stanice = {}, poradie = [], relacie = [], podlaStanice = {}, moje = new Set(), dni = [];
+let zalozka = pamat.daj('zalozka', 'program'), pohlad = pamat.daj('pohlad', 'teraz'), lenFilmy = pamat.daj('lenFilmy', true);
+let den = '', stanica = pamat.daj('stanica', ''), limit = NARAZ, nacitane = false, kDnesku = true;
 
 function el(tag, trieda, text) {
   const e = document.createElement(tag);
@@ -18,81 +23,169 @@ function el(tag, trieda, text) {
   if (text != null) e.textContent = text;
   return e;
 }
+const casy = r => `${fCas.format(r.od)} – ${fCas.format(r.do)}`;
+// Televízny deň trvá od 5:00 do 5:00, aby nočné filmy patrili k večeru.
+const tvDen = ms => fIso.format(ms - 5 * HOD);
+const poludnie = iso => Date.parse(iso + 'T11:00:00Z');
+const mojePoradie = () => poradie.filter(k => moje.has(k));
 
-function menoDna(ms) {
-  const iso = fIso.format(ms), dnes = Date.now();
-  const pred = Math.round((Date.parse(fIso.format(dnes)) - Date.parse(iso)) / 864e5);
-  const kedy = pred === 0 ? 'Dnes' : pred === 1 ? 'Včera' : `Pred ${pred} dňami`;
-  return `${kedy} · ${fDen.format(ms)}`;
+function kedy(iso, dnes) {
+  const n = Math.round((Date.parse(iso) - Date.parse(dnes)) / DEN);
+  if (n === 0) return 'Dnes';
+  if (n === 1) return 'Zajtra';
+  if (n === -1) return 'Včera';
+  return n < 0 ? `Pred ${-n} dňami` : `O ${n} ${n < 5 ? 'dni' : 'dní'}`;
+}
+const menoDna = ms => `${kedy(fIso.format(ms), fIso.format(Date.now()))} · ${fDen.format(ms)}`;
+
+/* ---------- Hľadanie ---------- */
+function polozkaHladania(r, teraz) {
+  const a = el('article');
+  a.append(el('h3', '', r.nazov));
+  const kde = el('p', 'kde', stanice[r.st].meno + ' ');
+  kde.append(el('span', '', casy(r)));
+  if (r.od <= teraz && r.do > teraz) kde.append(' ', el('b', 'znacka', 'práve beží'));
+  a.append(kde);
+  if (r.popis) a.append(el('p', 'popis', r.popis));
+  return a;
 }
 
-function vykresli() {
-  const slova = bezDia($('hladaj').value).split(' ').filter(Boolean);
-  const teraz = Date.now(), ciel = $('vysledky');
+function vykresliHladanie(ciel) {
+  const slova = bezDia($('hladaj').value).split(' ').filter(Boolean), teraz = Date.now();
   const vhodne = relacie.filter(r => slova.every(s => r.hladaj.includes(s)) && (!lenFilmy || r.film));
   const najdene = vhodne.filter(r => moje.has(r.st));
-  // Bez hľadania je to prehľad odvysielaného, pri hľadaní sa hodí aj to, čo dnes ešte len pôjde.
-  const zoznam = slova.length ? najdene : najdene.filter(r => r.od <= teraz);
-  ciel.replaceChildren();
-  $('info').textContent = slova.length ? `Nájdené: ${zoznam.length}` : 'Naposledy vysielané';
-  let den = '';
-  for (const r of zoznam.slice(0, limit)) {
-    const d = menoDna(r.od);
-    if (d !== den) { ciel.append(el('h2', '', d)); den = d; }
-    const a = el('article');
-    a.append(el('h3', '', r.nazov));
-    const kde = el('p', 'kde', stanice[r.st].meno + ' ');
-    kde.append(el('span', '', `${fCas.format(r.od)} – ${fCas.format(r.do)}`));
-    if (r.od > teraz) kde.append(' ', el('b', 'znacka', 'ešte len pôjde'));
-    else if (r.do > teraz) kde.append(' ', el('b', 'znacka', 'práve beží'));
-    a.append(kde);
-    if (r.popis) a.append(el('p', 'popis', r.popis));
-    ciel.append(a);
+  const bude = slova.length ? najdene.filter(r => r.do > teraz) : [];
+  const bolo = najdene.filter(r => r.do <= teraz).reverse();
+  $('info').textContent = slova.length ? `Nájdené: ${bude.length + bolo.length}` : 'Naposledy vysielané';
+  let volne = limit;
+  for (const [nadpis, zoznam] of [['Ešte pôjde', bude], ['Už bežalo', bolo]]) {
+    if (!zoznam.length || volne <= 0) continue;
+    if (slova.length) ciel.append(el('h2', 'oddiel', nadpis));
+    let d = '';
+    for (const r of zoznam.slice(0, volne)) {
+      const m = menoDna(r.od);
+      if (m !== d) { ciel.append(el(slova.length ? 'h3' : 'h2', 'datum', m)); d = m; }
+      ciel.append(polozkaHladania(r, teraz));
+    }
+    volne -= zoznam.length;
   }
-  if (zoznam.length > limit) {
-    const b = el('button', 'dalsie', `Ukázať ďalšie (${zoznam.length - limit})`);
+  const zvysok = bude.length + bolo.length - limit;
+  if (zvysok > 0) {
+    const b = el('button', 'dalsie', `Ukázať ďalšie (${zvysok})`);
     b.onclick = () => { limit += NARAZ; vykresli(); };
     ciel.append(b);
   }
-  if (!zoznam.length) {
-    const inde = vhodne.length;
-    const p = el('p', 'prazdne', !moje.size ? 'Nemáš vybranú žiadnu stanicu. Zaklikni si ich hore cez Stanice.' :
-      inde ? `Na tvojich staniciach nič. Na ostatných je nájdených: ${inde}. Pridáš ich hore cez Stanice.` :
-      'Za posledné 2 týždne nič. Skús len časť názvu alebo český či originálny názov' + (lenFilmy ? ', prípadne prepni na Všetko.' : '.'));
-    ciel.append(p);
+  if (!bude.length && !bolo.length) ciel.append(el('p', 'prazdne',
+    !nacitane ? 'Načítavam program…' :
+    vhodne.length ? `Na tvojich staniciach nič. Na ostatných je nájdených: ${vhodne.length}. Pridáš ich hore cez Stanice.` :
+    'Nič som nenašiel. Skús len časť názvu alebo český či originálny názov' + (lenFilmy ? ', prípadne prepni na Všetko.' : '.')));
+}
+
+/* ---------- Program ---------- */
+function otvorStanicu(k, iso) {
+  stanica = k; den = iso; pohlad = 'den'; kDnesku = true;
+  pamat.uloz('stanica', k); pamat.uloz('pohlad', pohlad);
+  vykresli();
+  if (!kDnesku) return;
+  scrollTo(0, 0);
+}
+
+function vykresliTeraz(ciel) {
+  const teraz = Date.now();
+  for (const k of mojePoradie()) {
+    const p = podlaStanice[k] ?? [], i = p.findIndex(r => r.do > teraz);
+    const r = i >= 0 && p[i].od <= teraz ? p[i] : null, dalej = i < 0 ? null : r ? p[i + 1] : p[i];
+    const b = el('button', 'stanica');
+    b.type = 'button';
+    b.append(el('span', 'meno', stanice[k].meno));
+    b.append(el('span', 'co', r ? r.nazov : 'Teraz nevysiela'));
+    if (r) {
+      b.append(el('span', 'cas', `${casy(r)} · ešte ${Math.ceil((r.do - teraz) / 6e4)} min`));
+      const pr = el('span', 'priebeh'), v = el('i');
+      v.style.width = `${100 * (teraz - r.od) / (r.do - r.od)}%`;
+      pr.append(v); b.append(pr);
+    }
+    if (dalej) b.append(el('span', 'potom', `${fCas.format(dalej.od)} ${dalej.nazov}`));
+    b.onclick = () => otvorStanicu(k, tvDen(teraz));
+    ciel.append(b);
   }
 }
 
+function riadokProgramu(r, teraz) {
+  const e = el('div', 'polozka' + (r.do <= teraz ? ' bolo' : r.od <= teraz ? ' bezi' : ''));
+  const t = el('div');
+  t.append(el('b', '', r.nazov));
+  if (r.film) t.append(el('span', 'film', 'film'));
+  if (r.popis) t.append(el('p', 'popis', r.popis));
+  e.append(el('time', '', fCas.format(r.od)), t);
+  return e;
+}
+
+function vykresliVecer(ciel) {
+  const teraz = Date.now();
+  for (const k of mojePoradie()) {
+    const p = (podlaStanice[k] ?? []).filter(r => tvDen(r.od) === den && (h => h >= '19:50' && h < '23:30')(fHod.format(r.od)));
+    if (!p.length) continue;
+    ciel.append(el('h2', '', stanice[k].meno), ...p.map(r => riadokProgramu({...r, popis: ''}, teraz)));
+  }
+  if (!ciel.childElementCount) ciel.append(el('p', 'prazdne', nacitane ? 'Na tento večer nie je na tvojich staniciach program.' : 'Načítavam program…'));
+}
+
+function vykresliDen(ciel) {
+  const teraz = Date.now(), p = (podlaStanice[stanica] ?? []).filter(r => tvDen(r.od) === den);
+  ciel.append(...p.map(r => riadokProgramu(r, teraz)));
+  if (!p.length) ciel.append(el('p', 'prazdne', !nacitane ? 'Načítavam program…' :
+    den < tvDen(teraz) ? 'Pre tento deň program nemám. Pri niektorých staniciach sa história ešte len dopĺňa.' : 'Pre tento deň ešte program nie je.'));
+}
+
+/* ---------- Spoločné ---------- */
+function vykresli() {
+  const hladat = zalozka === 'hladat', ciel = $('vysledky');
+  document.querySelectorAll('[data-zalozka]').forEach(b => b.dataset.zalozka === zalozka ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  document.querySelectorAll('[data-pohlad]').forEach(b => b.setAttribute('aria-pressed', b.dataset.pohlad === pohlad));
+  $('len-filmy').setAttribute('aria-pressed', lenFilmy); $('vsetko').setAttribute('aria-pressed', !lenFilmy);
+  $('nadpis').hidden = hladat; $('hladaj').hidden = !hladat;
+  $('volby-hladat').hidden = !hladat; $('volby-program').hidden = hladat;
+  $('vyber-dna').hidden = hladat || pohlad === 'teraz';
+  $('stanica').hidden = hladat || pohlad !== 'den';
+  ciel.replaceChildren();
+  if (!moje.size) { ciel.append(el('p', 'prazdne', 'Nemáš vybranú žiadnu stanicu. Zaklikni si ich hore cez Stanice.')); return; }
+  if (hladat) return vykresliHladanie(ciel);
+  if (!moje.has(stanica)) stanica = mojePoradie()[0];
+  $('stanica').replaceChildren(...mojePoradie().map(k => new Option(stanice[k].meno, k, false, k === stanica)));
+  const dnes = tvDen(Date.now());
+  $('den').replaceChildren(...dni.map(d => new Option(`${kedy(d, dnes)} · ${fDen.format(poludnie(d))}`, d, false, d === den)));
+  $('den-spat').disabled = den === dni[0]; $('den-dalej').disabled = den === dni[dni.length - 1];
+  ({teraz: vykresliTeraz, vecer: vykresliVecer, den: vykresliDen})[pohlad](ciel);
+  if (pohlad === 'den' && kDnesku && den === dnes) {
+    const b = ciel.querySelector('.bezi');
+    if (b) { scrollTo(0, Math.max(0, b.offsetTop - document.querySelector('header').offsetHeight - 60)); kDnesku = false; }
+  }
+}
+
+function ulozStanice() { pamat.uloz('stanice', [...moje]); $('pocet-stanic').textContent = moje.size; }
+
 function vykresliStanice() {
   const q = bezDia($('hladaj-stanicu').value), ciel = $('zoznam-stanic');
-  const poradie = ['Slovenské', 'Filmové', 'České', 'Dokumentárne', 'Detské', 'Zahraničné', 'Ostatné', 'Športové', 'Spravodajské', 'Hudobné'];
   ciel.replaceChildren();
-  for (const sk of poradie) {
-    const cleny = Object.keys(stanice).filter(k => stanice[k].skupina === sk && bezDia(stanice[k].meno).includes(q));
+  for (const sk of SKUPINY) {
+    const cleny = poradie.filter(k => stanice[k].skupina === sk && bezDia(stanice[k].meno).includes(q));
     if (!cleny.length) continue;
-    const vsetky = cleny.every(k => moje.has(k));
-    const h = el('div', 'skupina'), b = el('button', '', vsetky ? 'Odznačiť všetky' : 'Označiť všetky');
+    const vsetky = () => cleny.every(k => moje.has(k)), popis = () => vsetky() ? 'Odznačiť všetky' : 'Označiť všetky';
+    const h = el('div', 'skupina'), b = el('button', '', popis());
     b.type = 'button';
-    b.onclick = () => { cleny.forEach(k => vsetky ? moje.delete(k) : moje.add(k)); ulozStanice(); vykresliStanice(); };
+    b.onclick = () => { const v = vsetky(); cleny.forEach(k => v ? moje.delete(k) : moje.add(k)); ulozStanice(); vykresliStanice(); };
     h.append(el('h3', '', sk), b);
     ciel.append(h);
     for (const k of cleny) {
       const l = el('label'), i = el('input');
       i.type = 'checkbox'; i.checked = moje.has(k);
-      i.onchange = () => { i.checked ? moje.add(k) : moje.delete(k); ulozStanice();
-        b.textContent = cleny.every(x => moje.has(x)) ? 'Odznačiť všetky' : 'Označiť všetky';
-        b.onclick = () => { const v = cleny.every(x => moje.has(x)); cleny.forEach(x => v ? moje.delete(x) : moje.add(x)); ulozStanice(); vykresliStanice(); }; };
+      i.onchange = () => { i.checked ? moje.add(k) : moje.delete(k); ulozStanice(); b.textContent = popis(); };
       l.append(i, stanice[k].meno);
       ciel.append(l);
     }
   }
   if (!ciel.childElementCount) ciel.append(el('p', 'prazdne', 'Taká stanica tu nie je.'));
-}
-
-function ulozStanice() { pamat.uloz('stanice', [...moje]); $('pocet-stanic').textContent = moje.size; }
-function prepni(filmy) {
-  lenFilmy = filmy; limit = NARAZ; pamat.uloz('lenFilmy', filmy);
-  $('len-filmy').setAttribute('aria-pressed', filmy); $('vsetko').setAttribute('aria-pressed', !filmy);
 }
 
 async function json(cesta) {
@@ -101,40 +194,71 @@ async function json(cesta) {
   return r.json();
 }
 
+async function nacitajDni(zoznam) {
+  const chyby = await Promise.all(zoznam.map(async d => {
+    try {
+      for (const [st, {p}] of Object.entries(await json(`data/${d}.json`))) if (stanice[st])
+        for (const [od, trv, nazov, film, popis] of p)
+          relacie.push({st, od: od * 6e4, do: (od + trv) * 6e4, nazov, film, hladaj: bezDia(nazov),
+            popis: popis?.length >= 218 ? popis.replace(/\s+\S*$/, '…') : popis});
+      return 0;
+    } catch { return 1; }
+  }));
+  relacie.sort((a, b) => a.od - b.od);
+  podlaStanice = {};
+  for (const r of relacie) (podlaStanice[r.st] ??= []).push(r);
+  return chyby.reduce((a, b) => a + b, 0);
+}
+
+function zapoj() {
+  let cakaj;
+  const odznova = () => { limit = NARAZ; vykresli(); scrollTo(0, 0); };
+  $('hladaj').oninput = () => { clearTimeout(cakaj); cakaj = setTimeout(odznova, 120); };
+  $('hladaj').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+  $('len-filmy').onclick = () => { lenFilmy = true; pamat.uloz('lenFilmy', true); odznova(); };
+  $('vsetko').onclick = () => { lenFilmy = false; pamat.uloz('lenFilmy', false); odznova(); };
+  document.querySelectorAll('[data-zalozka]').forEach(b => b.onclick = () => { zalozka = b.dataset.zalozka; pamat.uloz('zalozka', zalozka); odznova(); });
+  document.querySelectorAll('[data-pohlad]').forEach(b => b.onclick = () => {
+    pohlad = b.dataset.pohlad; pamat.uloz('pohlad', pohlad); scrollTo(0, 0); kDnesku = true; limit = NARAZ; vykresli(); });
+  $('den').onchange = e => { den = e.target.value; odznova(); };
+  $('den-spat').onclick = () => { den = dni[dni.indexOf(den) - 1] ?? den; odznova(); };
+  $('den-dalej').onclick = () => { den = dni[dni.indexOf(den) + 1] ?? den; odznova(); };
+  $('stanica').onchange = e => { stanica = e.target.value; pamat.uloz('stanica', stanica); odznova(); };
+  $('otvor-stanice').onclick = () => { $('hladaj-stanicu').value = ''; vykresliStanice(); $('stanice').showModal(); };
+  $('hladaj-stanicu').oninput = vykresliStanice;
+  $('zavri').onclick = () => $('stanice').close();
+  $('stanice').onclose = odznova;
+  // „Teraz“ sa obnovuje samo; po dlhšej prestávke sa apka načíta nanovo s čerstvým programom.
+  const obnov = () => { if (!document.hidden && zalozka === 'program' && pohlad === 'teraz' && !$('stanice').open) vykresli(); };
+  setInterval(obnov, 6e4);
+  const otvorene = Date.now();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - otvorene > 6 * HOD) location.reload(); else obnov(); });
+}
+
 async function start() {
-  prepni(lenFilmy);
   $('vysledky').append(el('p', 'prazdne', 'Načítavam program…'));
   let index;
   try { index = await json('data/index.json'); } catch {
     $('vysledky').replaceChildren(el('p', 'prazdne', 'Program sa nepodarilo načítať. Skontroluj internet a otvor apku znova.'));
     return;
   }
-  stanice = index.stanice;
-  const ulozene = pamat.daj('stanice', null);
-  moje = new Set((ulozene ?? Object.keys(stanice).filter(k => stanice[k].moje)).filter(k => stanice[k]));
+  stanice = index.stanice; dni = index.dni;
+  const miesto = k => (PRVE.indexOf(k) + 1 || 99) + 100 * SKUPINY.indexOf(stanice[k].skupina);
+  poradie = Object.keys(stanice).sort((a, b) => miesto(a) - miesto(b) || stanice[a].meno.localeCompare(stanice[b].meno, 'sk'));
+  moje = new Set((pamat.daj('stanice', null) ?? poradie.filter(k => stanice[k].moje)).filter(k => stanice[k]));
   $('pocet-stanic').textContent = moje.size;
-  await Promise.all(index.dni.map(async d => {
-    try {
-      const den = await json(`data/${d}.json`);
-      for (const [st, {p}] of Object.entries(den)) if (stanice[st])
-        for (const [od, trv, nazov, film, popis] of p)
-          relacie.push({st, od: od * 6e4, do: (od + trv) * 6e4, nazov, film, popis, hladaj: bezDia(nazov)});
-    } catch { chybaDni++; }
-  }));
-  relacie.sort((a, b) => b.od - a.od);
-  const zle = Object.values(index.stav).filter(s => s !== 'ok').length;
-  $('stav').textContent = `Program aktualizovaný ${fDen.format(new Date(index.aktualizovane))} o ${fCas.format(new Date(index.aktualizovane))}.` +
-    (zle ? ' Časť staníc sa naposledy nepodarilo obnoviť.' : '') + (chybaDni ? ` Nenačítané dni: ${chybaDni}.` : '');
-  let cakaj;
-  $('hladaj').oninput = () => { clearTimeout(cakaj); cakaj = setTimeout(() => { limit = NARAZ; vykresli(); scrollTo(0, 0); }, 120); };
-  $('hladaj').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
-  $('len-filmy').onclick = () => { prepni(true); vykresli(); };
-  $('vsetko').onclick = () => { prepni(false); vykresli(); };
-  $('otvor-stanice').onclick = () => { $('hladaj-stanicu').value = ''; vykresliStanice(); $('stanice').showModal(); };
-  $('hladaj-stanicu').oninput = vykresliStanice;
-  $('zavri').onclick = () => $('stanice').close();
-  $('stanice').onclose = () => { limit = NARAZ; vykresli(); };
-  vykresli();
+  const teraz = Date.now(), dnes = tvDen(teraz);
+  den = dni.includes(dnes) ? dnes : dni[dni.length - 1];
+  // Najprv dni okolo dneška, aby sa program ukázal hneď, zvyšok sa dotiahne potom.
+  const hned = dni.filter(d => Math.abs(Date.parse(d) - Date.parse(dnes)) <= DEN);
+  let chyby = await nacitajDni(hned);
+  zapoj(); vykresli();
+  chyby += await nacitajDni(dni.filter(d => !hned.includes(d)));
+  nacitane = true;
+  if (!$('stanice').open && (zalozka === 'hladat' || !$('vysledky').querySelector('.polozka, .stanica'))) vykresli();
+  const zle = Object.values(index.stav).filter(s => s !== 'ok').length, kedyAkt = new Date(index.aktualizovane);
+  $('stav').textContent = `Program aktualizovaný ${fDen.format(kedyAkt)} o ${fCas.format(kedyAkt)}.` +
+    (zle ? ' Časť staníc sa naposledy nepodarilo obnoviť.' : '') + (chyby ? ` Nenačítané dni: ${chyby}.` : '');
 }
 start();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

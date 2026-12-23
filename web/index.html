@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#12151e">
-<meta name="description" content="Kedy a kde bežal film za posledné 2 týždne">
+<meta name="description" content="TV program a hľadanie filmov, 2 týždne dozadu a týždeň dopredu">
 <title>TV hľadač</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="ikona-192.png">
@@ -14,17 +14,33 @@
 <body>
 <header>
   <div class="riadok">
-    <input id="hladaj" type="search" placeholder="Názov filmu…" aria-label="Názov filmu" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <h1 id="nadpis">Program</h1>
+    <input id="hladaj" type="search" placeholder="Názov filmu…" aria-label="Názov filmu" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" hidden>
     <button id="otvor-stanice" type="button">Stanice <b id="pocet-stanic"></b></button>
   </div>
-  <div class="riadok prepinac" role="group" aria-label="Čo hľadať">
-    <button id="len-filmy" type="button" aria-pressed="true">Len filmy</button>
-    <button id="vsetko" type="button" aria-pressed="false">Všetko</button>
+  <div id="volby-hladat" class="riadok prepinac" role="group" aria-label="Čo hľadať" hidden>
+    <button id="len-filmy" type="button">Len filmy</button>
+    <button id="vsetko" type="button">Všetko</button>
     <span id="info" role="status"></span>
   </div>
+  <div id="volby-program" class="riadok prepinac" role="group" aria-label="Zobrazenie programu">
+    <button data-pohlad="teraz" type="button">Teraz</button>
+    <button data-pohlad="vecer" type="button">Večer</button>
+    <button data-pohlad="den" type="button">Celý deň</button>
+  </div>
+  <div id="vyber-dna" class="riadok" hidden>
+    <button id="den-spat" type="button" aria-label="Predchádzajúci deň">‹</button>
+    <select id="den" aria-label="Deň"></select>
+    <button id="den-dalej" type="button" aria-label="Nasledujúci deň">›</button>
+  </div>
+  <select id="stanica" aria-label="Stanica" hidden></select>
 </header>
 <main id="vysledky"></main>
 <footer id="stav"></footer>
+<nav aria-label="Hlavné menu">
+  <button data-zalozka="program" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/></svg>Program</button>
+  <button data-zalozka="hladat" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>Hľadať</button>
+</nav>
 
 <dialog id="stanice" aria-labelledby="nadpis-stanice">
   <div class="hlava">

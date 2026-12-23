@@ -1,6 +1,6 @@
 # TV hľadač
 
-Mobilná webová apka: napíšeš názov filmu a ukáže, kedy a na ktorej stanici bežal za posledné 2 týždne.
+Mobilná webová apka: TV program (teraz, večer, celý deň) a hľadanie filmov, 2 týždne dozadu a týždeň dopredu.
 
 - `web/` – samotná apka (sledované stanice sa ukladajú len v telefóne)
 - `stiahni.py` – stiahne program z Centrum.cz, Blesk.cz, tv-program.sk a satelitnatv.sk
