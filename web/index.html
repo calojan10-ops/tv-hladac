@@ -24,15 +24,12 @@
     <span id="info" role="status"></span>
   </div>
   <div id="volby-program" class="riadok prepinac" role="group" aria-label="Zobrazenie programu">
+    <button data-pohlad="os" type="button">Prehľad</button>
     <button data-pohlad="teraz" type="button">Teraz</button>
     <button data-pohlad="vecer" type="button">Večer</button>
     <button data-pohlad="den" type="button">Celý deň</button>
   </div>
-  <div id="vyber-dna" class="riadok" hidden>
-    <button id="den-spat" type="button" aria-label="Predchádzajúci deň">‹</button>
-    <select id="den" aria-label="Deň"></select>
-    <button id="den-dalej" type="button" aria-label="Nasledujúci deň">›</button>
-  </div>
+  <div id="vyber-dna" role="group" aria-label="Deň" hidden></div>
   <select id="stanica" aria-label="Stanica" hidden></select>
 </header>
 <main id="vysledky"></main>
@@ -48,6 +45,12 @@
     <input id="hladaj-stanicu" type="search" placeholder="Nájsť stanicu…" aria-label="Nájsť stanicu" autocomplete="off">
   </div>
   <div id="zoznam-stanic"></div>
+</dialog>
+<dialog id="detail" aria-labelledby="detail-nazov">
+  <h2 id="detail-nazov"></h2>
+  <p id="detail-kde" class="kde"></p>
+  <p id="detail-popis" class="popis"></p>
+  <div class="riadok"><button id="detail-den" type="button"></button><button id="detail-zavri" type="button" class="hlavny">Zavrieť</button></div>
 </dialog>
 <script src="apka.js"></script>
 </body>

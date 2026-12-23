@@ -25,7 +25,9 @@ DOPREDU = 7                   # a koľko dopredu (viac Centrum.cz nedá)
 UA = "Mozilla/5.0 (compatible; tv-hladac)"
 
 # Vyššie číslo = lepší zdroj, ak majú na daný deň rovnako úplný program.
-PRIORITA = {"centrum": 4, "tvsk": 3, "satelitnatv": 2, "blesk": 1}
+# Centrum.cz je posledné: nezachytáva zmeny programu na poslednú chvíľu.
+PRIORITA = {"tvsk": 4, "blesk": 3, "satelitnatv": 2, "centrum": 1}
+VERZIA = 2                    # zvýš, keď treba všetky dni stiahnuť nanovo
 
 # Rôzne mená tej istej stanice (po normalizácii) -> jedno meno.
 ALIAS = {
@@ -121,12 +123,14 @@ class Zber:
         self.stanice = {}                 # kluc -> {"meno","skupina"}
         self.polozky = []                 # (zdroj, stanica, start, trvanie, nazov, film|None, popis)
 
-    def stanica(self, zdroj, meno, skupina=None):
+    def stanica(self, zdroj, meno, skupina=None, logo=None):
         if (zdroj, norm(meno)) in VYNECHAJ or (zdroj, kluc(meno)) in VYNECHAJ:
             return None
         k = kluc(meno)
         s = self.stanice.setdefault(k, {"meno": MENA.get(k, meno.replace("\xa0", " ")), "skupina": None})
         s["skupina"] = s["skupina"] or skupina
+        if logo:
+            s["logo"] = logo
         return k
 
     def pridaj(self, zdroj, st, start, trvanie, nazov, film, popis=""):
@@ -165,7 +169,8 @@ def blesk(z, dni):
     for s in json.loads(http(f"{zaklad}/station", headers=h))["data"]:
         a = s["attributes"]
         sk = [SKUPINY.get(kat.get(str(k))) for k in a.get("categories") or []]
-        ids[int(s["id"])] = z.stanica("blesk", a["name"], next((x for x in sk if x), None))
+        ids[int(s["id"])] = z.stanica("blesk", a["name"], next((x for x in sk if x), None),
+                                       a.get("logoUrl"))
     for d in dni:
         telo = json.dumps({"station_ids": [str(i) for i, st in ids.items() if st], "program_dates": [str(d)]})
         for p in json.loads(http(f"{zaklad}/program", telo.encode(), h))["data"]:
@@ -242,6 +247,8 @@ def main(kam):
 
     # Staršie dni sa už nemenia: sťahujú sa len tie, ktoré od daného zdroja ešte nemáme.
     hotove = {k: set(v) for k, v in stary_index.get("hotove", {}).items()}
+    if stary_index.get("verzia") != VERZIA:
+        hotove = {}
     z, stav = Zber(), {}
     zdroje = (centrum, blesk, tvsk, satelitnatv)
 
@@ -264,13 +271,15 @@ def main(kam):
         for k, v in cast.stanice.items():
             s = z.stanice.setdefault(k, v)
             s["skupina"] = s["skupina"] or v["skupina"]
+            if v.get("logo"):
+                s["logo"] = v["logo"]
         z.polozky += cast.polozky
         print(f"{meno}: {sprava}, položiek {len(cast.polozky)}", flush=True)
     if not z.polozky:
         sys.exit("Nestiahlo sa nič, staré dáta ostávajú bez zmeny.")
 
     for k, v in stary_index.get("stanice", {}).items():
-        z.stanice.setdefault(k, {"meno": v["meno"], "skupina": v["skupina"]})
+        z.stanice.setdefault(k, {x: v[x] for x in ("meno", "skupina", "logo") if x in v})
     for k, s in z.stanice.items():
         s["skupina"] = ("Slovenské" if k in SLOVENSKE else "České" if k in CESKE else
                         "Filmové" if k in FILMOVE else
@@ -278,8 +287,10 @@ def main(kam):
         s["moje"] = int(k in PREDVOLENE)
 
     # Názvy, pri ktorých niektorý zdroj povedal, či ide o film.
-    hlasy = defaultdict(set)
-    for _, _, _, _, nazov, film, _ in z.polozky:
+    hlasy, popisy = defaultdict(set), {}
+    for _, _, _, _, nazov, film, popis in z.polozky:
+        if film == FILM and popis:                  # Blesk a tv-program.sk popisy nemajú
+            popisy.setdefault(norm(nazov), popis)
         if film is not None:
             hlasy[norm(nazov)].add(film)
 
@@ -296,6 +307,7 @@ def main(kam):
     nove = defaultdict(lambda: defaultdict(dict))   # (deň, stanica) -> zdroj -> start -> záznam
     for zdroj, st, start, trv, nazov, film, popis in z.polozky:
         f = je_film(st, trv, nazov, film)
+        popis = popis or popisy.get(norm(nazov), "")
         zaz = [start, trv, nazov, f] + ([popis] if popis and f else [])
         nove[(den(start), st)][zdroj][start] = zaz
 
@@ -324,7 +336,7 @@ def main(kam):
     pouzite = {st for d in dni for st in json.loads((data / f"{d}.json").read_text("utf-8"))}
     (data / "index.json").write_text(json.dumps({
         "aktualizovane": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "stav": stav, "dni": [str(d) for d in dni],
+        "verzia": VERZIA, "stav": stav, "dni": [str(d) for d in dni],
         "stanice": {k: v for k, v in sorted(z.stanice.items(), key=lambda x: x[1]["meno"].lower()) if k in pouzite},
         "hotove": {k: sorted(v) for k, v in hotove.items()},
     }, ensure_ascii=False, separators=(",", ":")), "utf-8")

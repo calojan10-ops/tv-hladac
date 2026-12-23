@@ -5,6 +5,7 @@ const fCas = new Intl.DateTimeFormat('sk', {timeZone: TZ, hour: '2-digit', minut
 const fDen = new Intl.DateTimeFormat('sk', {timeZone: TZ, weekday: 'long', day: 'numeric', month: 'numeric'});
 const fIso = new Intl.DateTimeFormat('en-CA', {timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit'});
 const fHod = new Intl.DateTimeFormat('en-GB', {timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+const fKratky = new Intl.DateTimeFormat('sk', {timeZone: TZ, weekday: 'short', day: 'numeric', month: 'numeric'});
 const bezDia = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const pamat = {
   daj(k, inak) { try { return JSON.parse(localStorage.getItem(k)) ?? inak; } catch { return inak; } },
@@ -14,8 +15,8 @@ const SKUPINY = ['Slovenské', 'Filmové', 'České', 'Dokumentárne', 'Detské'
 const PRVE = ['jednotka', 'dvojka', 'markiza', 'markizaklasik', 'dajto', 'tvdoma', 'joj', 'jojplus', 'jojkrimi', 'jojcinema'];
 
 let stanice = {}, poradie = [], relacie = [], podlaStanice = {}, moje = new Set(), dni = [];
-let zalozka = pamat.daj('zalozka', 'program'), pohlad = pamat.daj('pohlad', 'teraz'), lenFilmy = pamat.daj('lenFilmy', true);
-let den = '', stanica = pamat.daj('stanica', ''), limit = NARAZ, nacitane = false, kDnesku = true;
+let zalozka = pamat.daj('zalozka', 'program'), pohlad = pamat.daj('zobrazenie', 'os'), lenFilmy = pamat.daj('lenFilmy', true);
+let den = '', stanica = pamat.daj('stanica', ''), limit = NARAZ, nacitane = false, kDnesku = true, posun = null;
 
 function el(tag, trieda, text) {
   const e = document.createElement(tag);
@@ -84,7 +85,7 @@ function vykresliHladanie(ciel) {
 /* ---------- Program ---------- */
 function otvorStanicu(k, iso) {
   stanica = k; den = iso; pohlad = 'den'; kDnesku = true;
-  pamat.uloz('stanica', k); pamat.uloz('pohlad', pohlad);
+  pamat.uloz('stanica', k); pamat.uloz('zobrazenie', pohlad);
   vykresli();
   if (!kDnesku) return;
   scrollTo(0, 0);
@@ -138,6 +139,90 @@ function vykresliDen(ciel) {
     den < tvDen(teraz) ? 'Pre tento deň program nemám. Pri niektorých staniciach sa história ešte len dopĺňa.' : 'Pre tento deň ešte program nie je.'));
 }
 
+/* ---------- Prehľad: stanice pod sebou, čas vodorovne ---------- */
+const PX = 3.5, STLPEC = 80;                      // šírka minúty a stĺpca so stanicami
+function zaciatokDna(iso) {
+  const p = poludnie(iso);
+  return p - (parseInt(fHod.format(p), 10) - 5) * HOD;
+}
+
+function ukazDetail(r) {
+  $('detail-nazov').textContent = r.nazov;
+  $('detail-kde').textContent = `${stanice[r.st].meno} · ${menoDna(r.od)} · ${casy(r)}`;
+  $('detail-popis').textContent = r.popis ?? '';
+  $('detail-den').textContent = `Celý deň: ${stanice[r.st].meno}`;
+  $('detail-den').onclick = () => { $('detail').close(); otvorStanicu(r.st, tvDen(r.od)); };
+  $('detail').showModal();
+}
+
+function vykresliOs(ciel) {
+  const teraz = Date.now(), od = zaciatokDna(den), koniec = od + DEN, dnes = den === tvDen(teraz);
+  const x = ms => (ms - od) / 6e4 * PX;
+  const okno = el('div', 'os'), plocha = el('div', 'os-plocha'), hodiny = el('div', 'os-hodiny');
+  okno.tabIndex = 0; okno.setAttribute('aria-label', 'Program v čase');
+  plocha.style.width = `${STLPEC + x(koniec)}px`;
+  hodiny.append(el('span', 'os-roh'));
+  for (let t = od; t < koniec; t += HOD / 2) {
+    const h = el('span', 'os-cas', fCas.format(t));
+    h.style.left = `${STLPEC + x(t)}px`;
+    hodiny.append(h);
+  }
+  plocha.append(hodiny);
+  for (const k of mojePoradie()) {
+    const riadok = el('div', 'os-riadok'), hlava = el('button', 'os-stanica'), {meno, logo} = stanice[k];
+    hlava.type = 'button'; hlava.title = meno; hlava.setAttribute('aria-label', `${meno}, celý deň`);
+    if (logo) {
+      const i = el('img');
+      i.alt = ''; i.loading = 'lazy'; i.referrerPolicy = 'no-referrer'; i.src = logo;
+      i.onerror = () => i.replaceWith(meno);
+      hlava.append(i);
+    } else hlava.append(meno);
+    hlava.onclick = () => otvorStanicu(k, den);
+    riadok.append(hlava);
+    for (const r of podlaStanice[k] ?? []) {
+      if (r.do <= od || r.od >= koniec) continue;
+      const a = Math.max(r.od, od), b = Math.min(r.do, koniec), bezi = r.od <= teraz && r.do > teraz;
+      const blok = el('button', 'os-blok' + (bezi ? ' bezi' : r.do <= teraz ? ' bolo' : ''));
+      blok.type = 'button'; blok.title = `${casy(r)} ${r.nazov}`;
+      blok.style.left = `${STLPEC + x(a)}px`; blok.style.width = `${Math.max(2, x(b) - x(a) - 3)}px`;
+      if (bezi) blok.style.setProperty('--preslo', `${x(teraz) - x(a)}px`);
+      const t = el('span', 'os-text');
+      t.append(el('b', '', r.nazov), el('small', '', casy(r)));
+      blok.append(t);
+      blok.onclick = () => ukazDetail(r);
+      riadok.append(blok);
+    }
+    plocha.append(riadok);
+  }
+  if (dnes) { const c = el('i', 'os-teraz'); c.style.left = `${STLPEC + x(teraz)}px`; plocha.append(c); }
+  okno.append(plocha);
+  ciel.append(okno);
+  okno.style.top = `${document.querySelector('header').offsetHeight}px`;
+  posun ??= {x: (dnes ? x(teraz) : 15 * 60 * PX) - 25 * PX, y: 0};
+  okno.scrollTo(posun.x, posun.y);
+  okno.onscroll = () => { posun = {x: okno.scrollLeft, y: okno.scrollTop}; };
+}
+
+function vykresliDni(dnes) {
+  const pas = $('vyber-dna');
+  if (!pas.childElementCount) for (const d of dni) {
+    const b = el('button', '', d === dnes ? 'Dnes' : fKratky.format(poludnie(d)).replace(',', ''));
+    b.type = 'button'; b.dataset.den = d;
+    b.onclick = () => {
+      if (d === tvDen(Date.now())) posun = posun && {x: null, y: posun.y};
+      if (posun && posun.x === null) posun = {x: (Date.now() - zaciatokDna(d)) / 6e4 * PX - 25 * PX, y: posun.y};
+      den = d; kDnesku = true; vykresli(); if (pohlad === 'vecer') scrollTo(0, 0);
+    };
+    pas.append(b);
+  }
+  for (const b of pas.children) {
+    const ano = b.dataset.den === den;
+    if (ano && b.getAttribute('aria-pressed') !== 'true' || ano && !pas.scrollLeft)
+      requestAnimationFrame(() => { pas.scrollLeft = b.offsetLeft - (pas.clientWidth - b.offsetWidth) / 2; });
+    b.setAttribute('aria-pressed', ano);
+  }
+}
+
 /* ---------- Spoločné ---------- */
 function vykresli() {
   const hladat = zalozka === 'hladat', ciel = $('vysledky');
@@ -149,14 +234,14 @@ function vykresli() {
   $('vyber-dna').hidden = hladat || pohlad === 'teraz';
   $('stanica').hidden = hladat || pohlad !== 'den';
   ciel.replaceChildren();
+  document.body.classList.toggle('s-osou', !hladat && pohlad === 'os' && moje.size > 0);
   if (!moje.size) { ciel.append(el('p', 'prazdne', 'Nemáš vybranú žiadnu stanicu. Zaklikni si ich hore cez Stanice.')); return; }
   if (hladat) return vykresliHladanie(ciel);
   if (!moje.has(stanica)) stanica = mojePoradie()[0];
   $('stanica').replaceChildren(...mojePoradie().map(k => new Option(stanice[k].meno, k, false, k === stanica)));
   const dnes = tvDen(Date.now());
-  $('den').replaceChildren(...dni.map(d => new Option(`${kedy(d, dnes)} · ${fDen.format(poludnie(d))}`, d, false, d === den)));
-  $('den-spat').disabled = den === dni[0]; $('den-dalej').disabled = den === dni[dni.length - 1];
-  ({teraz: vykresliTeraz, vecer: vykresliVecer, den: vykresliDen})[pohlad](ciel);
+  if (pohlad !== 'teraz') vykresliDni(dnes);
+  ({os: vykresliOs, teraz: vykresliTeraz, vecer: vykresliVecer, den: vykresliDen})[pohlad](ciel);
   if (pohlad === 'den' && kDnesku && den === dnes) {
     const b = ciel.querySelector('.bezi');
     if (b) { scrollTo(0, Math.max(0, b.offsetTop - document.querySelector('header').offsetHeight - 60)); kDnesku = false; }
@@ -219,17 +304,17 @@ function zapoj() {
   $('vsetko').onclick = () => { lenFilmy = false; pamat.uloz('lenFilmy', false); odznova(); };
   document.querySelectorAll('[data-zalozka]').forEach(b => b.onclick = () => { zalozka = b.dataset.zalozka; pamat.uloz('zalozka', zalozka); odznova(); });
   document.querySelectorAll('[data-pohlad]').forEach(b => b.onclick = () => {
-    pohlad = b.dataset.pohlad; pamat.uloz('pohlad', pohlad); scrollTo(0, 0); kDnesku = true; limit = NARAZ; vykresli(); });
-  $('den').onchange = e => { den = e.target.value; odznova(); };
-  $('den-spat').onclick = () => { den = dni[dni.indexOf(den) - 1] ?? den; odznova(); };
-  $('den-dalej').onclick = () => { den = dni[dni.indexOf(den) + 1] ?? den; odznova(); };
+    pohlad = b.dataset.pohlad; pamat.uloz('zobrazenie', pohlad); scrollTo(0, 0); kDnesku = true; limit = NARAZ; vykresli(); });
+  $('detail-zavri').onclick = () => $('detail').close();
+  $('detail').onclick = e => { if (e.target === $('detail')) $('detail').close(); };
+  addEventListener('resize', () => { if (document.body.classList.contains('s-osou')) vykresli(); });
   $('stanica').onchange = e => { stanica = e.target.value; pamat.uloz('stanica', stanica); odznova(); };
   $('otvor-stanice').onclick = () => { $('hladaj-stanicu').value = ''; vykresliStanice(); $('stanice').showModal(); };
   $('hladaj-stanicu').oninput = vykresliStanice;
   $('zavri').onclick = () => $('stanice').close();
   $('stanice').onclose = odznova;
   // „Teraz“ sa obnovuje samo; po dlhšej prestávke sa apka načíta nanovo s čerstvým programom.
-  const obnov = () => { if (!document.hidden && zalozka === 'program' && pohlad === 'teraz' && !$('stanice').open) vykresli(); };
+  const obnov = () => { if (!document.hidden && zalozka === 'program' && (pohlad === 'teraz' || pohlad === 'os') && !document.querySelector('dialog[open]')) vykresli(); };
   setInterval(obnov, 6e4);
   const otvorene = Date.now();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - otvorene > 6 * HOD) location.reload(); else obnov(); });
@@ -255,7 +340,7 @@ async function start() {
   zapoj(); vykresli();
   chyby += await nacitajDni(dni.filter(d => !hned.includes(d)));
   nacitane = true;
-  if (!$('stanice').open && (zalozka === 'hladat' || !$('vysledky').querySelector('.polozka, .stanica'))) vykresli();
+  if (!$('stanice').open && (zalozka === 'hladat' || pohlad === 'os' || !$('vysledky').querySelector('.polozka, .stanica'))) vykresli();
   const zle = Object.values(index.stav).filter(s => s !== 'ok').length, kedyAkt = new Date(index.aktualizovane);
   $('stav').textContent = `Program aktualizovaný ${fDen.format(kedyAkt)} o ${fCas.format(kedyAkt)}.` +
     (zle ? ' Časť staníc sa naposledy nepodarilo obnoviť.' : '') + (chyby ? ` Nenačítané dni: ${chyby}.` : '');
