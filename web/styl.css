@@ -96,3 +96,11 @@ footer p { margin:4px 0; }
 .tip { display:flex; gap:14px; }
 .tip div { min-width:0; }
 .znamka { flex:none; align-self:flex-start; width:50px; padding:9px 0; border-radius:10px; background:#f5c518; color:#17140a; font-size:19px; line-height:1.2; text-align:center; font-variant-numeric:tabular-nums; }
+#detail { padding-bottom:0; }
+#detail h3 { margin:18px 0 2px; font-size:15px; color:var(--akcent); }
+#detail h3:empty { display:none; }
+#detail .detail-dole { position:sticky; bottom:0; margin:14px -20px 0; padding:12px 20px 16px; background:var(--panel); }
+.vysielanie { display:block; width:100%; padding:9px 0; text-align:left; white-space:normal; background:none; border-radius:0; border-bottom:1px solid var(--ciara); }
+.vysielanie b, .vysielanie span { display:block; }
+.vysielanie span { color:var(--slabe); font-size:14px; font-variant-numeric:tabular-nums; }
+#detail summary { min-height:44px; margin-top:12px; line-height:44px; color:var(--slabe); cursor:pointer; }

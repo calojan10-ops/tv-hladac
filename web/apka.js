@@ -191,6 +191,50 @@ function zaciatokDna(iso) {
   return p - (parseInt(fHod.format(p), 10) - 5) * HOD;
 }
 
+// Pri seriáloch sa porovnáva názov bez čísla dielu, pri filmoch pomáha IMDb číslo (iný názov, ten istý film).
+const zaklad = r => bezDia(r.nazov.replace(/\s*\(\d+(\/\d+)?\)\s*$/, ''));
+function rovnake(r) {
+  const z = zaklad(r);
+  return relacie.filter(x => x !== r && !!x.film === !!r.film && (r.film && r.imdb && x.imdb ? x.imdb === r.imdb :
+    zaklad(x) === z && !(r.film && r.rok && x.rok && Math.abs(r.rok - x.rok) > 1)));
+}
+
+function zoznamVysielani(nadpis, zoznam, r) {
+  const o = el('section'), KOLKO = 6;
+  o.append(el('h3', '', nadpis));
+  const pridaj = casti => casti.forEach(x => {
+    const b = el('button', 'vysielanie');
+    b.type = 'button';
+    b.append(el('b', '', stanice[x.st].meno), el('span', '', `${menoDna(x.od)} · ${fCas.format(x.od)}`));
+    if (x.nazov !== r.nazov) b.append(el('span', '', x.nazov));
+    b.onclick = () => ukazDetail(x);
+    o.append(b);
+  });
+  pridaj(zoznam.slice(0, KOLKO));
+  if (zoznam.length > KOLKO) {
+    const v = el('button', 'dalsie', `Ukázať všetky (${zoznam.length})`);
+    v.type = 'button';
+    v.onclick = () => { v.remove(); pridaj(zoznam.slice(KOLKO)); };
+    o.append(v);
+  }
+  return o;
+}
+
+function vysielania(r) {
+  const teraz = Date.now(), vsetky = rovnake(r), moj = vsetky.filter(x => moje.has(x.st)), ine = vsetky.filter(x => !moje.has(x.st));
+  const casti = [];
+  const bude = moj.filter(x => x.do > teraz), bolo = moj.filter(x => x.do <= teraz).reverse();
+  if (bude.length) casti.push(zoznamVysielani('Ešte pôjde', bude, r));
+  if (bolo.length) casti.push(zoznamVysielani('Už bežalo', bolo, r));
+  if (ine.length) {
+    const d = el('details');
+    d.append(el('summary', '', `Na staniciach, ktoré nesleduješ (${ine.length})`), zoznamVysielani('', ine, r));
+    casti.push(d);
+  }
+  if (!casti.length) casti.push(el('p', 'popis', nacitane ? 'Inokedy v programe nie je.' : 'Ostatné dni sa ešte načítavajú.'));
+  return casti;
+}
+
 function ukazDetail(r) {
   $('detail-nazov').textContent = r.nazov;
   $('detail-kde').textContent = `${stanice[r.st].meno} · ${menoDna(r.od)} · ${casy(r)}`;
@@ -202,7 +246,9 @@ function ukazDetail(r) {
   $('detail-imdb').href = r.imdb ? `https://www.imdb.com/title/${r.imdb}/` : `https://www.imdb.com/find/?s=tt&q=${q}`;
   $('detail-den').textContent = `Celý deň: ${stanice[r.st].meno}`;
   $('detail-den').onclick = () => { $('detail').close(); otvorStanicu(r.st, tvDen(r.od)); };
-  $('detail').showModal();
+  $('detail-vysielania').replaceChildren(...vysielania(r));
+  if (!$('detail').open) $('detail').showModal();
+  $('detail').scrollTop = 0;
 }
 
 function vykresliOs(ciel) {
