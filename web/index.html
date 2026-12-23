@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12151e">
+<meta name="description" content="Kedy a kde bežal film za posledné 2 týždne">
+<title>TV hľadač</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="ikona-192.png">
+<link rel="apple-touch-icon" href="ikona-192.png">
+<link rel="stylesheet" href="styl.css">
+</head>
+<body>
+<header>
+  <div class="riadok">
+    <input id="hladaj" type="search" placeholder="Názov filmu…" aria-label="Názov filmu" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <button id="otvor-stanice" type="button">Stanice <b id="pocet-stanic"></b></button>
+  </div>
+  <div class="riadok prepinac" role="group" aria-label="Čo hľadať">
+    <button id="len-filmy" type="button" aria-pressed="true">Len filmy</button>
+    <button id="vsetko" type="button" aria-pressed="false">Všetko</button>
+    <span id="info" role="status"></span>
+  </div>
+</header>
+<main id="vysledky"></main>
+<footer id="stav"></footer>
+
+<dialog id="stanice" aria-labelledby="nadpis-stanice">
+  <div class="hlava">
+    <div class="riadok"><h2 id="nadpis-stanice">Sledované stanice</h2><button id="zavri" type="button" class="hlavny">Hotovo</button></div>
+    <input id="hladaj-stanicu" type="search" placeholder="Nájsť stanicu…" aria-label="Nájsť stanicu" autocomplete="off">
+  </div>
+  <div id="zoznam-stanic"></div>
+</dialog>
+<script src="apka.js"></script>
+</body>
+</html>

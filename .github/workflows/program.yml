@@ -1,0 +1,39 @@
+name: Stiahni TV program
+on:
+  schedule:
+    - cron: "17 3 * * *"
+    - cron: "43 15 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: program
+jobs:
+  program:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obnov doterajšie dáta
+        run: |
+          mkdir -p von
+          # Ak vetva existuje, ale nedá sa stiahnuť, radšej skonči, než prísť o históriu.
+          if git ls-remote --exit-code origin refs/heads/gh-pages; then
+            git fetch --depth 1 origin gh-pages
+            git archive FETCH_HEAD data | tar x -C von
+          fi
+      - name: Stiahni program
+        run: python3 stiahni.py von
+      - name: Zverejni
+        run: |
+          cp -r web/. von/
+          touch von/.nojekyll
+          cd von
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Program $(date -u +%F)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" gh-pages

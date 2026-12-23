@@ -1,0 +1,37 @@
+:root { color-scheme: dark; --pozadie:#12151e; --panel:#1c202c; --ciara:#2d3344; --text:#f2f3f7; --slabe:#a6adbf; --akcent:#a97be8; }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--pozadie); color:var(--text); font:16px/1.4 system-ui,Roboto,sans-serif; }
+header { position:sticky; top:0; z-index:1; background:var(--panel); padding:calc(12px + env(safe-area-inset-top)) 16px 10px; }
+header > *, main, footer { max-width:720px; margin-inline:auto; }
+.riadok { display:flex; gap:8px; align-items:center; }
+input[type=search] { flex:1; min-width:0; width:100%; height:48px; padding:0 14px; font-size:17px; color:var(--text); background:#0a0c12; border:1px solid var(--ciara); border-radius:12px; }
+button { min-height:44px; padding:0 14px; font:inherit; color:var(--text); background:var(--ciara); border:0; border-radius:12px; cursor:pointer; white-space:nowrap; }
+:focus-visible { outline:2px solid var(--akcent); outline-offset:2px; }
+.prepinac { margin-top:10px; }
+.prepinac button { background:none; color:var(--slabe); padding:0 10px; border-radius:8px; }
+.prepinac button[aria-pressed=true] { background:var(--ciara); color:var(--text); font-weight:600; }
+#info { margin-left:auto; color:var(--slabe); font-size:14px; text-align:right; }
+main { padding:4px 16px 24px; }
+main h2 { font-size:15px; margin:22px 0 4px; color:var(--akcent); }
+article { padding:12px 0; border-bottom:1px solid var(--ciara); }
+article h3 { margin:0; font-size:18px; line-height:1.3; overflow-wrap:anywhere; }
+.kde { margin:2px 0 0; }
+.kde span { color:var(--slabe); font-variant-numeric:tabular-nums; }
+.popis { margin:4px 0 0; color:var(--slabe); font-size:14px; }
+.znacka { color:var(--akcent); font-weight:600; }
+mark { background:none; color:var(--akcent); }
+.prazdne { color:var(--slabe); padding:32px 0; }
+.dalsie { width:100%; margin-top:16px; }
+footer { padding:0 16px calc(24px + env(safe-area-inset-bottom)); color:var(--slabe); font-size:13px; }
+dialog { width:100%; max-width:720px; height:100dvh; max-height:none; margin:0 auto; padding:0; border:0; color:var(--text); background:var(--pozadie); }
+dialog .hlava { position:sticky; top:0; z-index:1; background:var(--panel); padding:calc(12px + env(safe-area-inset-top)) 16px 12px; }
+dialog h2 { flex:1; margin:0; font-size:20px; }
+dialog .hlava .riadok { margin-bottom:10px; }
+.hlavny { background:var(--akcent); color:#17101f; font-weight:600; }
+#zoznam-stanic { padding:0 16px 32px; }
+.skupina { display:flex; align-items:center; justify-content:space-between; margin-top:18px; }
+.skupina h3 { margin:0; font-size:15px; color:var(--akcent); }
+.skupina button { background:none; color:var(--slabe); font-size:14px; padding-right:0; }
+label { display:flex; align-items:center; gap:12px; min-height:46px; border-bottom:1px solid var(--ciara); }
+label input { width:22px; height:22px; accent-color:var(--akcent); }
