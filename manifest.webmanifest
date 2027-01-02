@@ -1,0 +1,1 @@
+{"name":"TV hľadač","short_name":"TV hľadač","lang":"sk","start_url":"./","scope":"./","display":"standalone","background_color":"#12151e","theme_color":"#12151e","icons":[{"src":"ikona-192.png","sizes":"192x192","type":"image/png"},{"src":"ikona-512.png","sizes":"512x512","type":"image/png"},{"src":"ikona-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}
