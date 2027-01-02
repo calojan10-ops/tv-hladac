@@ -67,6 +67,12 @@ function vykresliHladanie(ciel) {
   const bude = slova.length ? najdene.filter(r => r.do > teraz) : [];
   const bolo = najdene.filter(r => r.do <= teraz).reverse();
   $('info').textContent = slova.length ? `Nájdené: ${bude.length + bolo.length}` : 'Naposledy vysielané';
+  if (slova.length) {
+    const text = $('hladaj').value.trim(), a = el('a', 'stream', `Kde streamovať: ${text}`);
+    a.href = 'https://www.justwatch.com/sk/vyh%C4%BEad%C3%A1va%C5%A5?q=' + encodeURIComponent(text);
+    a.target = '_blank'; a.rel = 'noopener';
+    ciel.append(a);
+  }
   let volne = limit;
   for (const [nadpis, zoznam] of [['Ešte pôjde', bude], ['Už bežalo', bolo]]) {
     if (!zoznam.length || volne <= 0) continue;

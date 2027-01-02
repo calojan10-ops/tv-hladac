@@ -104,3 +104,4 @@ footer p { margin:4px 0; }
 .vysielanie b, .vysielanie span { display:block; }
 .vysielanie span { color:var(--slabe); font-size:14px; font-variant-numeric:tabular-nums; }
 #detail summary { min-height:44px; margin-top:12px; line-height:44px; color:var(--slabe); cursor:pointer; }
+.stream { display:block; margin:14px 0 4px; padding:12px 16px; border:1px solid var(--akcent); border-radius:12px; color:var(--text); text-align:center; text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
